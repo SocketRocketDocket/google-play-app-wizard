@@ -91,13 +91,13 @@ Create **1 one-time product** BEFORE submitting or testing purchases:
 
 ---
 
-## 4. Release Notes (v1.0.0 — Closed Testing)
+## 4. Release Notes (v1.1.0 — versionCode 4)
 ```
-Initial release of Play Publish: App Wizard!
-• 9 guided publishing stages with ~200 checklist items
-• Personalization quiz tailored to your account & app
-• Store Listing Drafter, Offline Asset Validator, SDK Data Safety Cheat Sheet & 14-Day Closed Test Tracker
-• Multi-app support, search, filters, Dark mode & Markdown/JSON export
+What's new in v1.1.0:
+• Interactive Walkthrough: guided spotlight tour for new users (plus replay anytime)
+• Context-sensitive section hints, tooltips & searchable Help & FAQ
+• System Theme option: follow your device's Light/Dark setting automatically in Settings
+• Rate This App & Google Play In-App Review integration
 ```
 
 ---

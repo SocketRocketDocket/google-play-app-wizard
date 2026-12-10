@@ -106,7 +106,10 @@
 
   let store = {
     version: 2,
-    theme: null,
+    theme: 'system',
+    hintsEnabled: true,
+    tourCompleted: false,
+    engagement: { sessions: 0, lastPromptAt: null, neverAsk: false, rated: false },
     activeProjectId: null,
     projects: []
   };
@@ -133,13 +136,25 @@
       const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
       if (!raw) {
         const first = newProject('My First App');
-        store = { version: 2, theme: null, activeProjectId: first.id, projects: [first] };
+        store = {
+          version: 2,
+          theme: 'system',
+          hintsEnabled: true,
+          tourCompleted: false,
+          engagement: { sessions: 0, lastPromptAt: null, neverAsk: false, rated: false },
+          activeProjectId: first.id,
+          projects: [first]
+        };
         return;
       }
       if (raw.version === 2 && Array.isArray(raw.projects) && raw.projects.length) {
+        const hasProgress = raw.projects.some(p => Object.keys(p.checkedItems || {}).length > 0 || Object.keys(p.notes || {}).length > 0 || !!p.profile);
         store = {
           version: 2,
-          theme: raw.theme || null,
+          theme: (raw.theme === 'light' || raw.theme === 'dark' || raw.theme === 'system') ? raw.theme : 'system',
+          hintsEnabled: raw.hintsEnabled !== undefined ? !!raw.hintsEnabled : true,
+          tourCompleted: raw.tourCompleted !== undefined ? !!raw.tourCompleted : hasProgress,
+          engagement: Object.assign({ sessions: 0, lastPromptAt: null, neverAsk: false, rated: false }, raw.engagement || {}),
           activeProjectId: raw.activeProjectId || raw.projects[0].id,
           projects: raw.projects.map(p => ({
             id: p.id || newProject().id,
@@ -160,13 +175,30 @@
         migrated.notes = raw.notes || {};
         migrated.profile = raw.profile || null;
         migrated.showAll = !!raw.showAll;
-        store = { version: 2, theme: raw.theme || null, activeProjectId: migrated.id, projects: [migrated] };
+        const hasProgress = Object.keys(migrated.checkedItems).length > 0;
+        store = {
+          version: 2,
+          theme: (raw.theme === 'light' || raw.theme === 'dark') ? raw.theme : 'system',
+          hintsEnabled: true,
+          tourCompleted: hasProgress,
+          engagement: { sessions: 0, lastPromptAt: null, neverAsk: false, rated: false },
+          activeProjectId: migrated.id,
+          projects: [migrated]
+        };
         saveState();
       }
     } catch (e) {
       console.warn('Could not load saved state:', e);
       const first = newProject('My First App');
-      store = { version: 2, theme: null, activeProjectId: first.id, projects: [first] };
+      store = {
+        version: 2,
+        theme: 'system',
+        hintsEnabled: true,
+        tourCompleted: false,
+        engagement: { sessions: 0, lastPromptAt: null, neverAsk: false, rated: false },
+        activeProjectId: first.id,
+        projects: [first]
+      };
     }
   }
 
@@ -602,6 +634,7 @@
           ['required', 'Required only'],
           ['notes', 'Has notes']
         ].map(([val, label]) => `<button type="button" class="filter-pill ${ui.sectionFilter === val ? 'active' : ''}" data-filter="${val}">${label}</button>`).join('')}
+        <button type="button" class="filter-help-btn" id="sectionHelpTipBtn" title="How Required, Optional & Filters work">? Tips</button>
       </div>
       ${hiddenHere > 0 ? `
         <div class="hidden-steps-note">
@@ -618,6 +651,8 @@
         renderSection(sectionId);
       });
     });
+    const tipBtn = $('sectionHelpTipBtn');
+    if (tipBtn) tipBtn.addEventListener('click', openHelpModal);
 
     const tsa = $('toggleShowAll');
     if (tsa) tsa.addEventListener('click', () => {
@@ -628,6 +663,22 @@
     });
 
     const container = $('stepsContainer');
+    const hintSlot = $('sectionHintSlot');
+    if (hintSlot) {
+      hintSlot.innerHTML = '';
+      if (window.WIZARD_HELP) {
+        const hintEl = window.WIZARD_HELP.renderSectionHint(sectionId, store.hintsEnabled, () => {
+          store.hintsEnabled = false;
+          saveState();
+          const toggle = $('hintsToggle');
+          if (toggle) toggle.checked = false;
+          hintSlot.innerHTML = '';
+          toast('Contextual hints hidden (re-enable in Settings)');
+        });
+        if (hintEl) hintSlot.appendChild(hintEl);
+      }
+    }
+
     container.innerHTML = '';
     if (!filtered.length) {
       container.innerHTML = `
@@ -708,8 +759,8 @@
           <div class="step-subtitle">${prog.checked}/${prog.total} completed<span class="note-indicator" ${userNote.trim() ? '' : 'hidden'}> · 📝 has notes</span></div>
         </div>
         ${applicable
-          ? `<span class="step-required ${required ? 'required' : 'optional'}">${required ? 'Required' : 'Optional'}</span>`
-          : `<span class="step-required optional">Not applicable</span>`}
+          ? `<span class="step-required ${required ? 'required' : 'optional'}" title="${required ? 'Must be completed before publishing on Google Play' : 'Recommended / depends on your app'}">${required ? 'Required' : 'Optional'}</span>`
+          : `<span class="step-required optional" title="Hidden unless Show anyway is enabled">Not applicable</span>`}
         <div class="step-expand">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
         </div>
@@ -791,7 +842,11 @@
 
         renderSidebar();
         saveState();
-        if (p.percent === 100 && getOverallProgress().percent === 100) celebrate();
+        if (p.percent === 100 && getOverallProgress().percent === 100) {
+          celebrate();
+        } else if (p.percent === 100 || getOverallProgress().checked >= 10) {
+          maybeShowRateBanner();
+        }
       });
     });
 
@@ -919,6 +974,50 @@
 
   function celebrate() {
     toast('🎉 Every item is complete. Congratulations on your launch!');
+    maybeShowRateBanner();
+  }
+
+  // ─── Rate App & Milestone Review Prompt ────────────────────────────
+  function getReviewStats() {
+    let checkedItems = 0;
+    let completedSections = 0;
+    for (const s of WIZARD_DATA.sections) {
+      const sp = getSectionProgress(s);
+      checkedItems += sp.checked;
+      if (sp.total > 0 && sp.percent === 100) completedSections++;
+    }
+    return { checkedItems, completedSections };
+  }
+
+  function maybeShowRateBanner() {
+    const banner = $('rateBanner');
+    if (!banner || !window.PLAY_REVIEW) return;
+    if (window.WIZARD_HELP && window.WIZARD_HELP.isTourActive()) return;
+    if (!window.PLAY_REVIEW.shouldPromptMilestone(store.engagement, getReviewStats())) return;
+
+    store.engagement.lastPromptAt = Date.now();
+    saveState();
+    banner.hidden = false;
+  }
+
+  async function triggerRateApp(manual) {
+    if (!window.PLAY_REVIEW) return;
+    const banner = $('rateBanner');
+    if (banner) banner.hidden = true;
+    store.engagement.rated = true;
+    store.engagement.lastPromptAt = Date.now();
+    saveState();
+
+    const res = await window.PLAY_REVIEW.requestReview({ manual: !!manual });
+    if (res.ok) {
+      if (res.mode === 'in_app_review') {
+        toast('Thanks for rating Play Publish: App Wizard! ⭐');
+      } else {
+        toast('Opening Google Play Store…');
+      }
+    } else if (res.message) {
+      toast(res.message);
+    }
   }
 
   // ─── File Export Helper (Native Android Share + Browser Download) ──
@@ -1051,7 +1150,10 @@
         }
         store = {
           version: 2,
-          theme: data.theme || store.theme,
+          theme: (data.theme === 'light' || data.theme === 'dark' || data.theme === 'system') ? data.theme : getThemePreference(),
+          hintsEnabled: data.hintsEnabled !== undefined ? !!data.hintsEnabled : store.hintsEnabled,
+          tourCompleted: data.tourCompleted !== undefined ? !!data.tourCompleted : true,
+          engagement: Object.assign({ sessions: 1, lastPromptAt: null, neverAsk: false, rated: false }, store.engagement || {}, data.engagement || {}),
           activeProjectId: data.activeProjectId || data.projects[0].id,
           projects: data.projects.map(p => ({
             id: p.id || newProject().id,
@@ -1125,24 +1227,91 @@
     setTimeout(() => window.print(), 50);
   }
 
-  // ─── Theme ─────────────────────────────────────────────────────────
-  function currentTheme() {
-    if (store.theme) return store.theme;
+  // ─── Theme (System / Light / Dark) ────────────────────────────────
+  function getSystemTheme() {
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
 
-  function applyTheme() {
-    const theme = currentTheme();
-    document.documentElement.setAttribute('data-theme', theme);
-    $('themeToggle').innerHTML = theme === 'dark' ? '☀️ <span>Light mode</span>' : '🌙 <span>Dark mode</span>';
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0f1011' : '#202124');
+  function getThemePreference() {
+    return (store.theme === 'light' || store.theme === 'dark' || store.theme === 'system') ? store.theme : 'system';
   }
 
-  function toggleTheme() {
-    store.theme = currentTheme() === 'dark' ? 'light' : 'dark';
+  function currentTheme() {
+    const pref = getThemePreference();
+    return pref === 'system' ? getSystemTheme() : pref;
+  }
+
+  function applyTheme() {
+    const pref = getThemePreference();
+    const resolved = pref === 'system' ? getSystemTheme() : pref;
+    document.documentElement.setAttribute('data-theme', resolved);
+
+    const toggleBtn = $('themeToggle');
+    if (toggleBtn) {
+      if (pref === 'system') toggleBtn.innerHTML = '🖥️ <span>System</span>';
+      else if (pref === 'light') toggleBtn.innerHTML = '☀️ <span>Light</span>';
+      else toggleBtn.innerHTML = '🌙 <span>Dark</span>';
+    }
+
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0f1011' : '#202124');
+
+    // Sync Settings modal radio & live System note
+    document.querySelectorAll('input[name="appTheme"]').forEach(r => {
+      r.checked = (r.value === pref);
+    });
+    const statusEl = $('settingsThemeStatus');
+    if (statusEl) {
+      statusEl.textContent = pref === 'system'
+        ? `Following your device theme automatically (currently ${resolved === 'dark' ? 'Dark' : 'Light'}).`
+        : `Using ${pref === 'dark' ? 'Dark' : 'Light'} mode (switch to System to follow your device automatically).`;
+    }
+  }
+
+  function setTheme(mode) {
+    store.theme = (mode === 'light' || mode === 'dark') ? mode : 'system';
     saveState();
     applyTheme();
+  }
+
+  function cycleTheme() {
+    const order = ['system', 'light', 'dark'];
+    const cur = getThemePreference();
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    setTheme(next);
+    const resolved = currentTheme();
+    if (next === 'system') toast(`Theme: System (${resolved === 'dark' ? 'Dark' : 'Light'})`);
+    else toast(`Theme: ${next === 'dark' ? 'Dark' : 'Light'} mode`);
+  }
+
+  // ─── Settings, Help & Walkthrough Modals ───────────────────────────
+  function openSettingsModal() {
+    applyTheme();
+    const hints = $('hintsToggle');
+    if (hints) hints.checked = !!store.hintsEnabled;
+    openModal('settingsModal');
+  }
+
+  function openHelpModal() {
+    const search = $('faqSearchInput');
+    if (search) search.value = '';
+    if (window.WIZARD_HELP) window.WIZARD_HELP.renderFaqList($('faqList'), '');
+    openModal('helpModal');
+  }
+
+  function launchWalkthrough() {
+    if (!window.WIZARD_HELP) return;
+    closeAllModals();
+    window.WIZARD_HELP.startTour({
+      ensureHome: () => { if (ui.currentSection !== null) navigateToHome(); },
+      openSidebar: openMobileSidebar,
+      closeSidebar: closeMobileSidebar,
+      openHelp: openHelpModal,
+      onComplete: () => {
+        store.tourCompleted = true;
+        saveState();
+      }
+    });
   }
 
   // ─── Mobile Sidebar ────────────────────────────────────────────────
@@ -1253,10 +1422,52 @@
     $('searchClear').addEventListener('click', () => { $('searchInput').value = ''; runSearch(''); $('searchInput').focus(); });
 
     // Sidebar tools
-    $('themeToggle').addEventListener('click', toggleTheme);
+    $('themeToggle').addEventListener('click', cycleTheme);
     $('quizBtn').addEventListener('click', () => { closeMobileSidebar(); openQuiz(); });
+    $('settingsBtn').addEventListener('click', () => { closeMobileSidebar(); openSettingsModal(); });
+    $('helpBtn').addEventListener('click', () => { closeMobileSidebar(); openHelpModal(); });
     $('exportMdBtn').addEventListener('click', exportMarkdown);
     $('exportPdfBtn').addEventListener('click', () => { closeMobileSidebar(); exportPdf(); });
+
+    // Welcome quick tour & help pills
+    $('startTourBtn').addEventListener('click', launchWalkthrough);
+    $('welcomeHelpBtn').addEventListener('click', openHelpModal);
+
+    // Settings modal events
+    document.querySelectorAll('input[name="appTheme"]').forEach(r => {
+      r.addEventListener('change', () => { if (r.checked) setTheme(r.value); });
+    });
+    $('hintsToggle').addEventListener('change', e => {
+      store.hintsEnabled = e.target.checked;
+      saveState();
+      if (ui.currentSection) renderSection(ui.currentSection);
+      toast(store.hintsEnabled ? 'Contextual hints enabled' : 'Contextual hints hidden');
+    });
+    $('settingsTourBtn').addEventListener('click', launchWalkthrough);
+    $('settingsHelpBtn').addEventListener('click', () => { closeModal('settingsModal'); openHelpModal(); });
+    $('rateAppBtn').addEventListener('click', () => { closeModal('settingsModal'); triggerRateApp(true); });
+    $('settingsModalClose').addEventListener('click', () => closeModal('settingsModal'));
+
+    // Help & FAQ modal events
+    $('faqSearchInput').addEventListener('input', e => {
+      if (window.WIZARD_HELP) window.WIZARD_HELP.renderFaqList($('faqList'), e.target.value);
+    });
+    $('helpStartTourBtn').addEventListener('click', launchWalkthrough);
+    $('helpQuizBtn').addEventListener('click', () => { closeModal('helpModal'); openQuiz(); });
+    $('helpModalClose').addEventListener('click', () => closeModal('helpModal'));
+
+    // Rate milestone banner events
+    $('rateBannerYes').addEventListener('click', () => triggerRateApp(true));
+    $('rateBannerLater').addEventListener('click', () => {
+      $('rateBanner').hidden = true;
+      store.engagement.lastPromptAt = Date.now();
+      saveState();
+    });
+    $('rateBannerNever').addEventListener('click', () => {
+      $('rateBanner').hidden = true;
+      store.engagement.neverAsk = true;
+      saveState();
+    });
 
     // Reset
     $('resetBtn').addEventListener('click', () => {
@@ -1276,7 +1487,11 @@
       m.addEventListener('click', e => { if (e.target === m) m.classList.remove('active'); }));
 
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { closeAllModals(); closeMobileSidebar(); }
+      if (e.key === 'Escape') {
+        if (window.WIZARD_HELP && window.WIZARD_HELP.isTourActive()) window.WIZARD_HELP.endTour(true);
+        closeAllModals();
+        closeMobileSidebar();
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         openMobileSidebar();
@@ -1284,8 +1499,30 @@
       }
     });
 
+    // Track session & follow OS theme dynamically
+    store.engagement.sessions = (store.engagement.sessions || 0) + 1;
+    saveState();
+
     if (window.matchMedia) {
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!store.theme) applyTheme(); });
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onSystemThemeChange = () => { if (getThemePreference() === 'system') applyTheme(); };
+      if (mq.addEventListener) mq.addEventListener('change', onSystemThemeChange);
+      else if (mq.addListener) mq.addListener(onSystemThemeChange);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && getThemePreference() === 'system') applyTheme();
+    });
+    window.addEventListener('focus', () => {
+      if (getThemePreference() === 'system') applyTheme();
+    });
+
+    // Dynamic onboarding walkthrough for first-time users, or milestone review check for returning users
+    if (!store.tourCompleted) {
+      setTimeout(() => {
+        if (!document.querySelector('.modal-overlay.active')) launchWalkthrough();
+      }, 450);
+    } else {
+      maybeShowRateBanner();
     }
 
     // PWA: register service worker when served over http(s)

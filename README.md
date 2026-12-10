@@ -14,7 +14,9 @@ A personalized, step-by-step guide and launch workbench for publishing Android a
 - **Global Search (`Ctrl+K`) & Section Filters** (`All`, `Remaining`, `Required only`, `Has notes`)
 - **Notes on each step**, saved automatically
 - **Export** to Markdown (browser download or native Android share sheet) and PDF (full printable report)
-- **Dark mode** that follows your system setting, with a manual toggle
+- **Interactive Walkthrough, Hints & Help/FAQ**: step-by-step spotlight onboarding tour for new users, context-sensitive section hints, and a searchable FAQ
+- **Theme selector**: choose **System** (automatically follows your device Light/Dark mode), **Light**, or **Dark**
+- **Rate Your App**: Rate button in Settings, polite milestone prompt, and Google Play In-App Review (`com.google.android.play:review:2.0.2`)
 - **Offline / installable PWA** (service worker + manifest)
 - All data stays on your device (`localStorage`)
 
@@ -23,11 +25,13 @@ A personalized, step-by-step guide and launch workbench for publishing Android a
 |---|---|
 | `index.html`, `css/`, `js/` | The web app (no build step) |
 | `js/data.js` | **All guide content.** Edit this to update steps, tips, and links |
-| `js/tools.js` | Built-in interactive tools (drafter, asset validator, SDK mapper, 14-day tracker) |
-| `js/app.js` | App logic: multi-app state, quiz rules, search/filters, export, native share, theme |
+| `js/tools.js`, `js/pro-tools.js` | Built-in interactive tools & Pro generators (Screenshot Studio, Feature Graphic, Privacy Policy) |
+| `js/help-tour.js` | Interactive walkthrough, contextual hints & searchable FAQ |
+| `js/billing.js`, `js/review.js` | Google Play Billing (`pro_launch_kit`) & Play In-App Review bridges |
+| `js/app.js` | App logic: multi-app state, quiz rules, search/filters, export, native share, theme, settings |
 | `manifest.webmanifest`, `sw.js`, `icons/` | PWA files |
 | `scripts/` | Icon generation and the `www/` build copy |
-| `android/` | Native Android project (Capacitor + Share & Filesystem plugins, API 36) |
+| `android/` | Native Android project (Capacitor + Share, Filesystem, Play Billing 8.0.0 & Play Review 2.0.2, API 36) |
 
 ## Run in a browser
 ```powershell

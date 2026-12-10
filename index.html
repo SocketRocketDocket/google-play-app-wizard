@@ -13,7 +13,10 @@
   <script>
     try {
       var s = JSON.parse(localStorage.getItem('gplay-wizard-state') || '{}');
-      var t = s.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      var mode = s.theme || 'system';
+      var t = mode === 'system'
+        ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+        : mode;
       document.documentElement.setAttribute('data-theme', t);
     } catch (e) {}
   </script>
@@ -45,7 +48,7 @@
         <!-- Multi-app project switcher -->
         <div class="project-switcher">
           <select id="projectSelect" class="project-select" aria-label="Active app project"></select>
-          <button type="button" class="project-manage-btn" id="manageProjectsBtn" title="Manage apps & backups">⚙️</button>
+          <button type="button" class="project-manage-btn" id="manageProjectsBtn" title="Manage apps & backups">📂</button>
         </div>
 
         <div class="overall-progress">
@@ -67,7 +70,9 @@
         <button class="pro-sidebar-btn" id="proBtn" title="Pro Launch Kit">⭐ <span>Unlock Pro Launch Kit</span></button>
         <div class="sidebar-tools">
           <button class="tool-btn" id="quizBtn" title="Personalize checklist">🎯 <span>Personalize</span></button>
-          <button class="tool-btn" id="themeToggle" title="Toggle dark mode">🌙 <span>Dark mode</span></button>
+          <button class="tool-btn" id="themeToggle" title="Cycle theme: System, Light, or Dark">🖥️ <span>System</span></button>
+          <button class="tool-btn" id="settingsBtn" title="Settings, Theme & Rate App">⚙️ <span>Settings</span></button>
+          <button class="tool-btn" id="helpBtn" title="Walkthrough, Tips & FAQ">❓ <span>Help &amp; FAQ</span></button>
           <button class="tool-btn" id="exportMdBtn" title="Download or share progress as Markdown">⬇️ <span>Markdown</span> <em class="lock-dot" data-pro-lock>⭐</em></button>
           <button class="tool-btn" id="exportPdfBtn" title="Save progress as PDF">🖨️ <span>PDF</span> <em class="lock-dot" data-pro-lock>⭐</em></button>
         </div>
@@ -89,11 +94,31 @@
 
     <!-- Main Content -->
     <main class="content" id="content">
+      <!-- Non-intrusive milestone Review Prompt Banner -->
+      <div class="rate-banner" id="rateBanner" hidden>
+        <div class="rate-banner-copy">
+          <span class="rate-banner-icon">⭐</span>
+          <div>
+            <strong>Enjoying Play Publish: App Wizard?</strong>
+            <span class="rate-banner-sub">A quick Play Store rating helps other indie developers find this checklist.</span>
+          </div>
+        </div>
+        <div class="rate-banner-actions">
+          <button type="button" class="btn-primary rate-now-btn" id="rateBannerYes">Rate App</button>
+          <button type="button" class="btn-cancel" id="rateBannerLater">Later</button>
+          <button type="button" class="rate-banner-close" id="rateBannerNever" title="Don't ask again" aria-label="Dismiss">✕</button>
+        </div>
+      </div>
+
       <div class="welcome-screen" id="welcomeScreen">
-        <div class="welcome-hero">
+        <div class="welcome-hero" id="welcomeHero">
           <div class="welcome-icon">🚀</div>
           <h1>Welcome to Google Play<br>App Publish Wizard</h1>
           <p class="welcome-subtitle">Your step-by-step guide and launch workbench for publishing Android apps on the Google Play Store. Personalize the checklist, draft your listing, validate graphics, and track your 14-day closed test.</p>
+          <div class="welcome-quick-actions">
+            <button type="button" class="quick-pill-btn" id="startTourBtn">🧭 Interactive Walkthrough</button>
+            <button type="button" class="quick-pill-btn" id="welcomeHelpBtn">❓ Help &amp; FAQ</button>
+          </div>
         </div>
 
         <div class="profile-card" id="profileCard"></div>
@@ -113,6 +138,7 @@
 
       <div class="section-view" id="sectionView" style="display:none;">
         <div class="section-header" id="sectionHeader"></div>
+        <div id="sectionHintSlot"></div>
         <div class="steps-container" id="stepsContainer"></div>
         <div class="section-nav-buttons" id="sectionNavButtons"></div>
       </div>
@@ -122,10 +148,97 @@
   <!-- Printable report -->
   <div id="printReport" class="print-report"></div>
 
+  <!-- Interactive Spotlight Walkthrough Overlay -->
+  <div class="tour-overlay" id="tourOverlay" aria-hidden="true">
+    <div class="tour-spotlight" id="tourSpotlight"></div>
+    <div class="tour-card" id="tourCard" role="dialog" aria-label="Interactive walkthrough"></div>
+  </div>
+
+  <!-- Settings Modal (Theme: System/Light/Dark, Hints, Walkthrough, Rate App) -->
+  <div class="modal-overlay" id="settingsModal">
+    <div class="modal modal-wide" role="dialog" aria-labelledby="settingsModalTitle">
+      <h3 id="settingsModalTitle">⚙️ Settings</h3>
+      <p>Customize theme, guided tips, and share your feedback.</p>
+
+      <div class="settings-group">
+        <div class="settings-label">Appearance</div>
+        <p class="settings-hint" id="settingsThemeStatus">Choose Light, Dark, or follow your device's System theme automatically.</p>
+        <div class="theme-segmented" role="radiogroup" aria-label="Theme">
+          <label class="theme-opt">
+            <input type="radio" name="appTheme" value="system">
+            <span>🖥️ System</span>
+          </label>
+          <label class="theme-opt">
+            <input type="radio" name="appTheme" value="light">
+            <span>☀️ Light</span>
+          </label>
+          <label class="theme-opt">
+            <input type="radio" name="appTheme" value="dark">
+            <span>🌙 Dark</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <div class="settings-label">Guidance &amp; Onboarding</div>
+        <label class="settings-toggle-row">
+          <div>
+            <strong>Contextual Hints &amp; Tips</strong>
+            <div class="settings-hint">Show helpful section reminders and tooltip explanations while you work.</div>
+          </div>
+          <input type="checkbox" id="hintsToggle" class="toggle-switch">
+        </label>
+        <div class="settings-btn-row">
+          <button type="button" class="btn-secondary" id="settingsTourBtn">🧭 Replay Walkthrough</button>
+          <button type="button" class="btn-secondary" id="settingsHelpBtn">❓ Open Help &amp; FAQ</button>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <div class="settings-label">Feedback &amp; Rating</div>
+        <p class="settings-hint">Find this app helpful while publishing to Google Play? Leave a quick rating or share suggestions.</p>
+        <div class="settings-btn-row">
+          <button type="button" class="btn-primary" id="rateAppBtn">⭐ Rate Your App</button>
+          <a class="btn-secondary settings-link-btn" href="https://github.com/SocketRocketDocket/google-play-app-wizard/issues" target="_blank" rel="noopener">💬 Send Feedback ↗</a>
+        </div>
+      </div>
+
+      <div class="settings-version">Play Publish: App Wizard · v1.1.0 · <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-primary" id="settingsModalClose">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Help & FAQ Modal -->
+  <div class="modal-overlay" id="helpModal">
+    <div class="modal modal-wide" role="dialog" aria-labelledby="helpModalTitle">
+      <h3 id="helpModalTitle">❓ Help &amp; FAQ</h3>
+      <p>Quick answers about how Play Publish: App Wizard works and how Google Play requirements fit together.</p>
+
+      <div class="help-quick-bar">
+        <button type="button" class="btn-primary" id="helpStartTourBtn">🧭 Start Interactive Walkthrough</button>
+        <button type="button" class="btn-secondary" id="helpQuizBtn">🎯 Personalize Quiz</button>
+      </div>
+
+      <div class="faq-search-wrap">
+        <input type="search" id="faqSearchInput" class="tool-input" placeholder="Filter FAQ topics (e.g. 12 testers, Data Safety, theme, Pro)…">
+      </div>
+
+      <div class="faq-list" id="faqList"></div>
+
+      <div class="modal-actions">
+        <a class="btn-cancel btn-left" href="mailto:mikedegs4@gmail.com?subject=Play%20Publish%20App%20Wizard%20Support">📧 Email Support</a>
+        <button type="button" class="btn-primary" id="helpModalClose">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Projects & Backup Modal -->
   <div class="modal-overlay" id="projectModal">
     <div class="modal modal-wide" role="dialog" aria-labelledby="projectModalTitle">
-      <h3 id="projectModalTitle">📱 Apps & Backup</h3>
+      <h3 id="projectModalTitle">📂 Apps &amp; Backup</h3>
       <p>Track separate publishing checklists for each of your Android apps, or back up and restore your progress across devices.</p>
 
       <div class="project-create-row">
@@ -136,7 +249,7 @@
       <div class="project-list" id="projectList"></div>
 
       <div class="backup-section">
-        <div class="backup-title">Backup & Restore (JSON)</div>
+        <div class="backup-title">Backup &amp; Restore (JSON)</div>
         <div class="backup-actions">
           <button type="button" class="btn-secondary" id="exportJsonBtn">⬇️ Export Backup</button>
           <button type="button" class="btn-secondary" id="importJsonBtn">⬆️ Import Backup</button>
@@ -212,8 +325,10 @@
 
   <script src="js/data.js"></script>
   <script src="js/billing.js"></script>
+  <script src="js/review.js"></script>
   <script src="js/tools.js"></script>
   <script src="js/pro-tools.js"></script>
+  <script src="js/help-tour.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

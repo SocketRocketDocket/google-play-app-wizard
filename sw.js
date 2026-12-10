@@ -1,6 +1,6 @@
 // Service worker: caches the app shell for offline use.
 // Bump CACHE_VERSION whenever you change any cached file.
-const CACHE_VERSION = 'play-wizard-v6';
+const CACHE_VERSION = 'play-wizard-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -8,8 +8,10 @@ const ASSETS = [
   './css/styles.css',
   './js/data.js',
   './js/billing.js',
+  './js/review.js',
   './js/tools.js',
   './js/pro-tools.js',
+  './js/help-tour.js',
   './js/app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
